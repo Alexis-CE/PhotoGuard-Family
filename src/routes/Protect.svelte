@@ -34,7 +34,7 @@
         type="button"
         class="btn primary"
         onclick={() => void ws.exportCurrent()}
-        disabled={!ws.photo || ws.exporting || ws.loading}
+        disabled={!ws.photo || ws.exporting || ws.loading || ws.layersOff}
       >
         {ws.exporting ? 'Exportando…' : 'Exportar'}
       </button>

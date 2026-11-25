@@ -1,44 +1,46 @@
-import type { CompositionMode } from '$lib/types/watermark';
+import type { CompositionMode, ProtectionConfig } from '$lib/types/watermark';
 
 /**
- * Los tres checkboxes de modo son una vista de `config.mode` (no hay una tercera capa):
- *   Patrón  = el patrón participa      (mode 'pattern' o 'both')
- *   Emblema = el emblema participa     (mode 'emblem' o 'both')
- *   Híbrido = ambos participan         (mode 'both')
- * Funciones puras: la interfaz solo las llama y aplica el resultado.
+ * Dos checkboxes, Patrón y Emblema, son una vista de `config.mode`:
+ *   solo Patrón  → 'pattern'
+ *   solo Emblema → 'emblem'
+ *   ambos        → 'both' (combinación híbrida; los presets antiguos con 'both' siguen igual)
+ * «Ninguno» no es un modo guardable: es el estado de edición `layersOff` del workspace, que conserva
+ * el último `mode` y bloquea la exportación. Funciones puras: la interfaz solo las llama.
  */
-export type ModeTarget = 'pattern' | 'emblem' | 'hybrid';
+export type LayerTarget = 'pattern' | 'emblem';
 
-export interface ModeParts {
+export interface LayerState {
   pattern: boolean;
   emblem: boolean;
-  hybrid: boolean;
 }
 
-export function modeParts(mode: CompositionMode): ModeParts {
-  return { pattern: mode !== 'emblem', emblem: mode !== 'pattern', hybrid: mode === 'both' };
+export function layerState(mode: CompositionMode, layersOff: boolean): LayerState {
+  if (layersOff) return { pattern: false, emblem: false };
+  return { pattern: mode !== 'emblem', emblem: mode !== 'pattern' };
 }
 
-function fromParts(pattern: boolean, emblem: boolean): CompositionMode | null {
-  if (pattern && emblem) return 'both';
-  if (pattern) return 'pattern';
-  if (emblem) return 'emblem';
-  return null;
+/** Resultado de marcar/desmarcar un componente. Si no queda ninguno, se conserva el modo y se marca `layersOff`. */
+export function toggleLayer(
+  mode: CompositionMode,
+  layersOff: boolean,
+  target: LayerTarget,
+  checked: boolean
+): { mode: CompositionMode; layersOff: boolean } {
+  const next = { ...layerState(mode, layersOff), [target]: checked };
+  if (!next.pattern && !next.emblem) return { mode, layersOff: true };
+  return { mode: next.pattern && next.emblem ? 'both' : next.pattern ? 'pattern' : 'emblem', layersOff: false };
 }
 
 /**
- * Modo resultante tras marcar/desmarcar un control, o `null` si el cambio está bloqueado porque
- * dejaría Patrón y Emblema desactivados a la vez (incluye desmarcar Híbrido, que apagaría ambos).
+ * Copia sin textos en ambas capas: el motor (que ya omite una capa sin texto) dibuja solo la foto.
+ * Así «ninguna capa» no requiere tocar el motor de renderizado.
  */
-export function nextMode(mode: CompositionMode, target: ModeTarget, checked: boolean): CompositionMode | null {
-  if (target === 'hybrid') return checked ? 'both' : null;
-  const parts = modeParts(mode);
-  return target === 'pattern' ? fromParts(checked, parts.emblem) : fromParts(parts.pattern, checked);
+export function withoutLayers(config: ProtectionConfig): ProtectionConfig {
+  const copy = structuredClone(config);
+  copy.pattern.text = '';
+  copy.emblem.text = '';
+  return copy;
 }
 
-/** Texto para el usuario cuando `nextMode` bloquea el cambio. */
-export function blockedMessage(target: ModeTarget): string {
-  return target === 'hybrid'
-    ? 'Para salir del modo híbrido, desmarca Patrón o Emblema.'
-    : 'Debe quedar activo al menos Patrón o Emblema.';
-}
+export const LAYERS_OFF_MESSAGE = 'Activa Patrón o Emblema: sin ninguna capa no hay protección y no se puede exportar.';

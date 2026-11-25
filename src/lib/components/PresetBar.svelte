@@ -1,5 +1,6 @@
 <script lang="ts">
   import { presets } from '$lib/state/presets.svelte';
+  import { workspace as ws } from '$lib/state/workspace.svelte';
   import { findMissingFontIds } from '$lib/services/presetValidation';
   import { isFactoryPreset, PRESET_NAME_MAX } from '$lib/types/preset';
 
@@ -98,7 +99,7 @@
     <button
       type="button"
       class="btn ghost"
-      disabled={presets.busy || !presets.storageReady}
+      disabled={presets.busy || !presets.storageReady || ws.layersOff}
       onclick={() => {
         feedback = null;
         saving = true;
@@ -108,6 +109,8 @@
     </button>
     {#if !presets.storageReady}
       <p class="msg">No se puede guardar presets en este navegador.</p>
+    {:else if ws.layersOff}
+      <p class="msg">Activa Patrón o Emblema para guardar un preset.</p>
     {/if}
   {/if}
 

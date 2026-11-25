@@ -1,34 +1,26 @@
 <script lang="ts">
   import { workspace as ws } from '$lib/state/workspace.svelte';
-  import { blockedMessage, modeParts, nextMode, type ModeTarget } from '$lib/utils/modes';
+  import { LAYERS_OFF_MESSAGE, layerState, toggleLayer, type LayerTarget } from '$lib/utils/modes';
 
-  const items: { target: ModeTarget; label: string }[] = [
+  const items: { target: LayerTarget; label: string }[] = [
     { target: 'pattern', label: 'Patrón' },
-    { target: 'hybrid', label: 'Híbrido' },
     { target: 'emblem', label: 'Emblema' }
   ];
 
-  const parts = $derived(modeParts(ws.config.mode));
-  let hint = $state<string | null>(null);
+  const state = $derived(layerState(ws.config.mode, ws.layersOff));
 
-  /** En `click` el navegador ya alternó el checkbox: si el cambio no es válido se cancela (se revierte). */
-  function toggle(event: Event, target: ModeTarget): void {
+  function toggle(event: Event, target: LayerTarget): void {
     const input = event.currentTarget as HTMLInputElement;
-    const next = nextMode(ws.config.mode, target, input.checked);
-    if (next === null) {
-      event.preventDefault();
-      hint = blockedMessage(target);
-      return;
-    }
-    ws.config.mode = next;
-    hint = null;
+    const next = toggleLayer(ws.config.mode, ws.layersOff, target, input.checked);
+    ws.config.mode = next.mode;
+    ws.layersOff = next.layersOff;
   }
 </script>
 
-<div class="modes" role="group" aria-label="Modo de protección">
+<div class="modes" role="group" aria-label="Componentes de protección">
   {#each items as item (item.target)}
-    <label class="tile" class:on={parts[item.target]}>
-      <input type="checkbox" checked={parts[item.target]} onclick={(event) => toggle(event, item.target)} />
+    <label class="tile" class:on={state[item.target]}>
+      <input type="checkbox" checked={state[item.target]} onclick={(event) => toggle(event, item.target)} />
       <span class="box" aria-hidden="true">
         <svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>
       </span>
@@ -36,14 +28,14 @@
     </label>
   {/each}
 </div>
-{#if hint}
-  <p class="hint" role="status">{hint}</p>
+{#if ws.layersOff}
+  <p class="hint" role="alert">{LAYERS_OFF_MESSAGE}</p>
 {/if}
 
 <style>
   .modes {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 
@@ -129,22 +121,6 @@
   .hint {
     margin-top: 6px;
     font-size: 12.5px;
-    color: #ffd2a3;
-  }
-
-  /* Pantallas muy angostas (≈320 px): menos holgura para que no se recorte «Emblema». */
-  @media (max-width: 340px) {
-    .modes {
-      gap: 6px;
-    }
-
-    .tile {
-      gap: 5px;
-      padding: 0 4px;
-    }
-
-    .text {
-      font-size: 13px;
-    }
+    color: #ffd2cc;
   }
 </style>

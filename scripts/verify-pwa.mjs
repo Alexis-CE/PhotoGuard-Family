@@ -232,7 +232,7 @@ await sleep(300);
 // 2) Tipografías: cada familia y peso se usa de verdad, y vista previa = exportación
 const setAll = (id, bold) => ev(`(() => {
   for (const s of document.querySelectorAll('select')) { s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event('change', { bubbles: true })); }
-  for (const c of document.querySelectorAll('input[type=checkbox]')) { if (c.checked !== ${bold}) c.click(); }
+  for (const c of document.querySelectorAll('.panel input[type=checkbox]')) { if (c.checked !== ${bold}) c.click(); }
   return document.querySelectorAll('select').length;
 })()`);
 const pairDiff = (k1, k2) => ev(`(() => { const a = window.__imgs[${JSON.stringify(k1)}], b = window.__imgs[${JSON.stringify(k2)}]; let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) > 24 || Math.abs(a[i + 1] - b[i + 1]) > 24 || Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return +(100 * n / (a.length / 4)).toFixed(2); })()`);
@@ -429,28 +429,43 @@ check('Los presets guardados (IndexedDB de la app) sobreviven a la actualizació
 console.log('\n== F. Presets desde Proteger ==');
 const PRESET_F = 'Desde Proteger';
 const clickButton = (label) => ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
-// Estado de los checkboxes de modo, en el orden de la pantalla: Patrón, Híbrido, Emblema.
+// Estado de los checkboxes de modo, en el orden de la pantalla: Patrón, Emblema.
 const modeNow = `[...document.querySelectorAll('.modes input')].map((i) => i.checked).join()`;
 const modeClick = (label) => ev(`[...document.querySelectorAll('.modes label')].find((l) => l.textContent.trim() === ${JSON.stringify(label)}).click()`);
 await goTo('Proteger');
+await ev(`(async () => {
+  const c = document.createElement('canvas'); c.width = 800; c.height = 600;
+  const g = c.getContext('2d'); g.fillStyle = '#2a6'; g.fillRect(0, 0, 800, 600);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+  const input = document.querySelector('input[type=file]');
+  const dt = new DataTransfer(); dt.items.add(new File([blob], 'prueba.jpg', { type: 'image/jpeg' }));
+  input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+})()`);
+check('Fase F: foto abierta en Proteger', await waitFor(`document.querySelector('.frame canvas') && document.querySelector('.file strong')?.textContent === 'prueba.jpg'`, 8000));
 check('Proteger muestra el selector de presets, Aplicar y Guardar como preset', await waitFor(`document.querySelector('.presetbar select') !== null && [...document.querySelectorAll('.presetbar button')].some((b) => b.textContent.trim() === 'Aplicar') && [...document.querySelectorAll('.presetbar button')].some((b) => b.textContent.trim() === 'Guardar como preset')`, 5000));
-check('Modos: por defecto Patrón, Híbrido y Emblema marcados', (await ev(modeNow)) === 'true,true,true');
+check('Modos: dos checkboxes (Patrón y Emblema), sin opción Híbrido', (await ev(`[...document.querySelectorAll('.modes label')].map((l) => l.textContent.trim()).join()`)) === 'Patrón,Emblema');
+check('Modos: por defecto Patrón y Emblema marcados (híbrido)', (await ev(modeNow)) === 'true,true');
 const patternText = `document.querySelector('.panel input[type=text]').value`;
 await ev(`(() => { const i = document.querySelector('.panel input[type=text]'); i.value = 'Texto previo'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-await modeClick('Híbrido');
-check('Modos: desmarcar Híbrido no apaga ambos (bloqueado, con aviso)', (await ev(modeNow)) === 'true,true,true' && (await waitFor(`document.querySelector('.modes + .hint') !== null`, 2000)));
 await modeClick('Patrón');
-check('Modos: desmarcar Patrón deja solo Emblema (Híbrido se desmarca)', (await ev(modeNow)) === 'false,false,true');
-await modeClick('Emblema');
-check('Modos: no se puede desmarcar el último componente', (await ev(modeNow)) === 'false,false,true');
-await modeClick('Híbrido');
-check('Modos: marcar Híbrido activa ambos', (await ev(modeNow)) === 'true,true,true');
-check('Modos: el patrón conserva su configuración tras desactivarse y reactivarse', (await ev(patternText)) === 'Texto previo');
-await modeClick('Emblema');
-check('Modos: desmarcar Emblema deja solo Patrón', (await ev(modeNow)) === 'true,false,false');
-await modeClick('Emblema');
+check('Modos: desmarcar Patrón deja solo Emblema', (await ev(modeNow)) === 'false,true');
 await modeClick('Patrón');
-check('Modos: reactivar Emblema y desmarcar Patrón deja solo Emblema', (await ev(modeNow)) === 'false,false,true');
+check('Modos: reactivar Patrón vuelve a la combinación y conserva su configuración', (await ev(modeNow)) === 'true,true' && (await ev(patternText)) === 'Texto previo');
+await modeClick('Emblema');
+check('Modos: desmarcar Emblema deja solo Patrón', (await ev(modeNow)) === 'true,false');
+await modeClick('Patrón');
+check('Modos: ambos desmarcados muestran la validación', (await ev(modeNow)) === 'false,false' && (await waitFor(`document.querySelector('.modes + .hint[role=alert]')?.textContent.includes('Activa Patrón o Emblema')`, 2000)));
+check('Modos: sin ninguna capa no se puede exportar ni guardar preset', await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Exportar').disabled && [...document.querySelectorAll('.presetbar button')].find((b) => b.textContent.trim() === 'Guardar como preset').disabled`));
+await ev(`window.__blobs = []; const o = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__blobs.push(b); return o(b); }; true`);
+await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Exportar').click()`);
+await new Promise((r) => setTimeout(r, 400));
+check('Modos: sin ninguna capa no se genera archivo', (await ev('window.__blobs.length')) === 0);
+await modeClick('Emblema');
+check('Modos: reactivar un componente quita la validación', (await ev(modeNow)) === 'false,true' && (await ev(`document.querySelector('.modes + .hint')`)) === null);
+await modeClick('Patrón');
+await modeClick('Patrón');
+check('Modos: Patrón + Emblema → solo Emblema para el preset de prueba', (await ev(modeNow)) === 'false,true');
 await clickButton('Guardar como preset');
 await waitFor(`document.querySelector('.saveform input[type=text]')`, 3000);
 await ev(`(() => { const i = document.querySelector('.saveform input[type=text]'); i.value = ${JSON.stringify(PRESET_F)}; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
@@ -468,11 +483,11 @@ await waitFor(`document.querySelector('.home')`, 5000);
 await goTo('Proteger');
 await waitFor(`document.querySelector('.presetbar select')`, 5000);
 check('Tras recargar el preset sigue en el selector', await waitFor(`[...document.querySelectorAll('.presetbar option')].some((o) => o.textContent.includes(${JSON.stringify(PRESET_F)}))`, 5000));
-check('Tras recargar el modo vuelve al de fábrica (Híbrido)', (await ev(modeNow)) === 'true,true,true');
+check('Tras recargar el modo vuelve al de fábrica (ambos componentes)', (await ev(modeNow)) === 'true,true');
 await ev(`(() => { const s = document.querySelector('.presetbar select'); const o = [...s.options].find((x) => x.textContent.includes(${JSON.stringify(PRESET_F)})); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
 await sleep(200);
 await clickButton('Aplicar');
-check('Aplicar desde Proteger restaura la configuración guardada (solo Emblema)', await waitFor(`(${modeNow}) === 'false,false,true'`, 5000));
+check('Aplicar desde Proteger restaura la configuración guardada (solo Emblema)', await waitFor(`(${modeNow}) === 'false,true'`, 5000));
 check('Aplicar muestra confirmación', await waitFor(`document.querySelector('.presetbar .msg')?.textContent.includes('aplicado')`, 3000));
 // ---------- Resumen ----------
 const real = consoleErrors.filter((e) => !/Failed to load resource.*(404|offline)|ERR_INTERNET_DISCONNECTED/i.test(e));

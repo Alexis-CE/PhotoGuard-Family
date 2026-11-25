@@ -2,6 +2,7 @@
   import { workspace as ws } from '$lib/state/workspace.svelte';
   import { ensureFontsLoaded } from '$lib/engines/fontLoader';
   import { renderComposition } from '$lib/engines/render';
+  import { withoutLayers } from '$lib/utils/modes';
 
   let canvas: HTMLCanvasElement | undefined = $state();
   let renderFailed = $state(false);
@@ -9,7 +10,8 @@
   // Reacciona a la foto y a CUALQUIER cambio de configuración (el snapshot lee todo el árbol).
   $effect(() => {
     const photo = ws.photo;
-    const config = $state.snapshot(ws.config);
+    // Sin ninguna capa activa solo se muestra la foto (sin tocar el motor: ver withoutLayers).
+    const config = ws.layersOff ? withoutLayers($state.snapshot(ws.config)) : $state.snapshot(ws.config);
     const el = canvas;
     if (!photo || !el) return;
 

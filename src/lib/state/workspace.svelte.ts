@@ -1,6 +1,7 @@
 import { DEFAULT_CONFIG, type ProtectionConfig } from '$lib/types/watermark';
 import { exportPhoto, ImageImportError, loadPhoto, type LoadedPhoto } from '$lib/engines/image';
 import { FontLoadError } from '$lib/engines/fontLoader';
+import { LAYERS_OFF_MESSAGE } from '$lib/utils/modes';
 import type { SectionId } from '$lib/sections';
 
 function download(blob: Blob, filename: string): void {
@@ -19,6 +20,11 @@ class Workspace {
   /** Siempre se arranca en Inicio: no se recuerda la última herramienta. */
   section = $state<SectionId>('home');
   config = $state<ProtectionConfig>(structuredClone(DEFAULT_CONFIG));
+  /**
+   * Patrón y Emblema desactivados a la vez. No es un modo guardable (los presets siguen usando
+   * pattern/emblem/both): conserva el último `config.mode` y solo bloquea la exportación.
+   */
+  layersOff = $state(false);
 
   /** .raw: ImageBitmap/canvas no deben convertirse en proxies reactivos. */
   photo = $state.raw<LoadedPhoto | null>(null);
@@ -92,6 +98,10 @@ class Workspace {
   async exportCurrent(): Promise<void> {
     const photo = this.photo;
     if (!photo || this.exporting) return;
+    if (this.layersOff) {
+      this.error = LAYERS_OFF_MESSAGE;
+      return;
+    }
     this.exporting = true;
     this.error = null;
     this.notice = null;
@@ -120,9 +130,11 @@ class Workspace {
    */
   applyConfig(config: ProtectionConfig): void {
     this.config = structuredClone(config);
+    this.layersOff = false;
   }
   resetConfig(): void {
     this.config = structuredClone(DEFAULT_CONFIG);
+    this.layersOff = false;
   }
 
   dismissMessages(): void {

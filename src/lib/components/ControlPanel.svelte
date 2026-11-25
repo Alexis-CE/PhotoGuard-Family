@@ -17,8 +17,8 @@
   const anchorNames = ['arriba', 'centro', 'abajo'];
   const anchorCols = ['izquierda', 'centro', 'derecha'];
 
-  const showPattern = $derived(ws.config.mode !== 'emblem');
-  const showEmblem = $derived(ws.config.mode !== 'pattern');
+  const showPattern = $derived(!ws.layersOff && ws.config.mode !== 'emblem');
+  const showEmblem = $derived(!ws.layersOff && ws.config.mode !== 'pattern');
 
   /**
    * Escritorio: todo abierto (hay espacio en la columna lateral). Móvil: todo plegado para reducir
