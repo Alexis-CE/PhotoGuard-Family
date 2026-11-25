@@ -94,7 +94,8 @@ describe('resolución de exportación (independiente del tamaño en pantalla)', 
   });
 
   it('la vista previa (búfer reducido) no influye en la exportación', async () => {
-    const result = await exportPhoto({ ...photo(3072, 4080), previewWidth: 10, previewHeight: 10 }, structuredClone(DEFAULT_CONFIG));
+    const tinyPreview: LoadedPhoto = { ...photo(3072, 4080), previewWidth: 10, previewHeight: 10 };
+    const result = await exportPhoto(tinyPreview, structuredClone(DEFAULT_CONFIG));
     expect([result.width, result.height]).toEqual([3072, 4080]);
   });
 });

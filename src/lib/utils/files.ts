@@ -150,3 +150,19 @@ export function buildOutputName(
   const tag = Math.floor(random() * 36 ** 3).toString(36).padStart(3, '0');
   return `pg-${yy}${mm}${dd}-${tag}.${format === 'jpeg' ? 'jpg' : 'png'}`;
 }
+
+/**
+ * Nombre de salida dentro de un LOTE: `pg-AAMMDD-001.jpg`, `-002`, … (consecutivo, sin azar, así que
+ * no hay colisiones). `position` es 1-based y estable por foto, de modo que un reintento conserva el
+ * nombre. Pasa el MISMO `now` a todo el lote para que la fecha no cambie a mitad de proceso.
+ * No sustituye a `buildOutputName`, que sigue usándose en el flujo individual.
+ */
+export function buildBatchOutputName(position: number, format: 'jpeg' | 'png', now: Date = new Date()): string {
+  if (!Number.isInteger(position) || position < 1) {
+    throw new RangeError('La posición en el lote debe ser un entero desde 1.');
+  }
+  const yy = String(now.getFullYear()).slice(2);
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `pg-${yy}${mm}${dd}-${String(position).padStart(3, '0')}.${format === 'jpeg' ? 'jpg' : 'png'}`;
+}

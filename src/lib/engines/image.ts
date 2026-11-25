@@ -23,17 +23,29 @@ export class ImageImportError extends Error {
   }
 }
 
-export interface LoadedPhoto {
+/** Lo mínimo que necesita la exportación: la foto decodificada (sin canvas de vista previa). */
+export interface PhotoSource {
   name: string;
   /** Dimensiones tras aplicar la orientación EXIF */
   width: number;
   height: number;
   full: CanvasImageSource;
+  /** Libera el bitmap (y lo demás que tenga asociado). Llamar al reemplazar o descartar la foto. */
+  dispose(): void;
+}
+
+export interface LoadedPhoto extends PhotoSource {
   preview: Canvas2D;
   previewWidth: number;
   previewHeight: number;
-  /** Libera bitmap y canvas. Llamar al reemplazar o descartar la foto. */
-  dispose(): void;
+}
+
+export interface LoadPhotoOptions {
+  /**
+   * `false` omite el canvas de vista previa (≈1600 px): para procesamiento por lotes, que solo exporta.
+   * Por defecto `true` (flujo individual).
+   */
+  preview?: boolean;
 }
 
 interface Decoded {
@@ -70,7 +82,10 @@ async function decode(file: File): Promise<Decoded> {
   };
 }
 
-export async function loadPhoto(file: File): Promise<LoadedPhoto> {
+export async function loadPhoto(file: File, options?: { preview?: true }): Promise<LoadedPhoto>;
+export async function loadPhoto(file: File, options: { preview: false }): Promise<PhotoSource>;
+export async function loadPhoto(file: File, options: LoadPhotoOptions): Promise<LoadedPhoto | PhotoSource>;
+export async function loadPhoto(file: File, options: LoadPhotoOptions = {}): Promise<LoadedPhoto | PhotoSource> {
   const metaError = validateFileMeta(file);
   if (metaError) throw new ImageImportError(metaError);
 
@@ -93,26 +108,39 @@ export async function loadPhoto(file: File): Promise<LoadedPhoto> {
     throw new ImageImportError('La imagen es demasiado grande para procesarse en este dispositivo.');
   }
 
+  if (options.preview === false) {
+    return { name: file.name, width, height, full: decoded.source, dispose: () => decoded.release() };
+  }
+
   const scale = Math.min(1, PREVIEW_MAX_SIDE / Math.max(width, height));
   const previewWidth = Math.max(1, Math.round(width * scale));
   const previewHeight = Math.max(1, Math.round(height * scale));
-  const preview = createCanvas(previewWidth, previewHeight);
-  const previewCtx = getContext(preview);
-  previewCtx.imageSmoothingEnabled = true;
-  previewCtx.imageSmoothingQuality = 'high';
-  previewCtx.drawImage(decoded.source, 0, 0, previewWidth, previewHeight);
+  let preview: Canvas2D | undefined;
+  try {
+    preview = createCanvas(previewWidth, previewHeight);
+    const previewCtx = getContext(preview);
+    previewCtx.imageSmoothingEnabled = true;
+    previewCtx.imageSmoothingQuality = 'high';
+    previewCtx.drawImage(decoded.source, 0, 0, previewWidth, previewHeight);
+  } catch (error) {
+    // Si la vista previa falla no debe quedar el bitmap abierto.
+    if (preview) releaseCanvas(preview);
+    decoded.release();
+    throw error;
+  }
+  const previewCanvas = preview;
 
   return {
     name: file.name,
     width,
     height,
     full: decoded.source,
-    preview,
+    preview: previewCanvas,
     previewWidth,
     previewHeight,
     dispose() {
       decoded.release();
-      releaseCanvas(preview);
+      releaseCanvas(previewCanvas);
     }
   };
 }
@@ -127,7 +155,7 @@ export interface ExportResult {
 }
 
 /** Renderiza a resolución completa con la misma función que la vista previa y codifica el archivo. */
-export async function exportPhoto(photo: LoadedPhoto, config: ProtectionConfig): Promise<ExportResult> {
+export async function exportPhoto(photo: PhotoSource, config: ProtectionConfig): Promise<ExportResult> {
   // Nunca exportar con una tipografía sustituta: esperar (o fallar) antes de dibujar.
   await ensureFontsLoaded(config);
   const size = fitToArea(photo.width, photo.height, MAX_CANVAS_PIXELS);
