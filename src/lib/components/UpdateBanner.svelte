@@ -1,11 +1,15 @@
 <script lang="ts">
   import { pwa } from '$lib/services/pwa.svelte';
+  import { batch } from '$lib/state/batch.svelte';
   import { workspace } from '$lib/state/workspace.svelte';
 
   let confirming = $state(false);
 
   const showUpdate = $derived(pwa.needRefresh && !pwa.snoozed);
-  const hasOpenPhoto = $derived(workspace.photo !== null);
+  /** Procesando una foto o un lote: no se debe recargar la app. */
+  const busy = $derived(workspace.busy || batch.busy);
+  /** Una foto abierta o un lote con resultados se perderían al recargar. */
+  const hasOpenPhoto = $derived(workspace.photo !== null || batch.started);
 
   async function update(): Promise<void> {
     // Con una foto abierta pedimos confirmación: recargar cierra la foto y los ajustes no guardados.
@@ -13,7 +17,7 @@
       confirming = true;
       return;
     }
-    await pwa.applyUpdate(workspace.busy);
+    await pwa.applyUpdate(busy);
   }
 
   function later(): void {
@@ -25,8 +29,8 @@
 {#if showUpdate}
   <div class="toast" role="alertdialog" aria-labelledby="upd-title" aria-describedby="upd-desc">
     <h3 id="upd-title">Hay una nueva versión</h3>
-    {#if workspace.busy}
-      <p id="upd-desc">Se está procesando una foto. Podrás actualizar cuando termine.</p>
+    {#if busy}
+      <p id="upd-desc">Se están procesando fotos. Podrás actualizar cuando termine.</p>
     {:else if confirming}
       <p id="upd-desc">
         La app se recargará y se cerrará la foto abierta (los ajustes no guardados se perderán). ¿Continuar?
@@ -38,7 +42,7 @@
       <button
         type="button"
         class="btn primary"
-        disabled={workspace.busy || pwa.applying}
+        disabled={busy || pwa.applying}
         onclick={() => void update()}
       >
         {pwa.applying ? 'Actualizando…' : confirming ? 'Sí, actualizar' : 'Actualizar'}

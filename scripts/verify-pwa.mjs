@@ -121,7 +121,7 @@ check('apple-touch-icon carga (iOS)', apple === 200, String(apple));
 const cards = await ev(`[...document.querySelectorAll('.card')].map(c => c.querySelector('.title').textContent + ' | ' + c.querySelector('.status').textContent.trim())`);
 check('Inicio muestra las 5 herramientas', cards.length === 5, JSON.stringify(cards));
 const ready = cards.filter((c) => c.endsWith('Disponible')).map((c) => c.split(' | ')[0]);
-check('Solo Proteger y Presets figuran «Disponible»', ready.length === 2 && ready.includes('Proteger') && ready.includes('Presets'), JSON.stringify(ready));
+check('Proteger, Presets y Por lotes figuran «Disponible»', ready.length === 3 && ready.includes('Proteger') && ready.includes('Presets') && ready.includes('Por lotes'), JSON.stringify(ready));
 check('Sin promoción de instalación en escritorio', (await ev(`document.querySelector('.install')`)) === null);
 
 const precache = await ev(`caches.keys().then(async ks => { const k = ks.find(x => x.includes('precache')); return k ? (await (await caches.open(k)).keys()).map(r => new URL(r.url).pathname) : []; })`);
@@ -489,6 +489,69 @@ await sleep(200);
 await clickButton('Aplicar');
 check('Aplicar desde Proteger restaura la configuración guardada (solo Emblema)', await waitFor(`(${modeNow}) === 'false,true'`, 5000));
 check('Aplicar muestra confirmación', await waitFor(`document.querySelector('.presetbar .msg')?.textContent.includes('aplicado')`, 3000));
+// ---------- Fase G: procesamiento por lotes ----------
+console.log('\n== G. Procesamiento por lotes ==');
+await goTo('Por lotes');
+check('Por lotes: la pantalla está accesible desde la navegación', await waitFor(`document.querySelector('.batch h2')?.textContent.trim() === 'Por lotes'`, 5000));
+const batchBtn = (label) => `[...document.querySelectorAll('.batch button')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))`;
+check('Por lotes: sin fotos no se puede procesar', await ev(`${batchBtn('Procesar')}.disabled`));
+const batchInputs = await ev(`[...document.querySelectorAll('.batch ~ input, input[type=file][multiple]')].map((i) => ({ accept: i.accept, multiple: i.multiple, capture: i.getAttribute('capture') }))`);
+check('Por lotes: selectores múltiples de galería (solo MIME) y archivos, sin capture', batchInputs.length === 2 && batchInputs[0].accept === 'image/jpeg,image/png,image/webp' && batchInputs[0].capture === null && batchInputs[1].accept.includes('.jfif'), JSON.stringify(batchInputs));
+await ev(`(async () => {
+  const make = async (w, h, color, name, mtime) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, w, h);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+    return new File([blob], name, { type: 'image/jpeg', lastModified: mtime });
+  };
+  const dt = new DataTransfer();
+  dt.items.add(await make(800, 600, '#2a6', 'uno.jpg', 1));
+  dt.items.add(await make(640, 480, '#26a', 'dos.jpg', 2));
+  dt.items.add(await make(600, 800, '#a62', 'tres.jpg', 3));
+  dt.items.add(new File([new Uint8Array([1, 2, 3, 4])], 'roto.jpg', { type: 'image/jpeg', lastModified: 4 }));
+  const input = document.querySelectorAll('input[type=file][multiple]')[0];
+  input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+})()`);
+check('Por lotes: muestra cantidad y tamaño total seleccionado', await waitFor(`/3 fotos.*en total/.test(document.querySelector('.batch .summary')?.textContent ?? '')`, 8000));
+check('Por lotes: valida antes de procesar y explica por qué se rechazó «roto.jpg»', await ev(`document.querySelector('.batch .rejected')?.textContent.includes('roto.jpg') ?? false`));
+await ev(`document.querySelector('.batch li .x').click()`);
+check('Por lotes: se puede quitar una foto antes de iniciar', await waitFor(`/2 fotos/.test(document.querySelector('.batch .summary')?.textContent ?? '')`, 3000));
+await ev(`(async () => {
+  const dt = new DataTransfer();
+  const c = document.createElement('canvas'); c.width = 800; c.height = 600; c.getContext('2d').fillRect(0, 0, 800, 600);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+  dt.items.add(new File([blob], 'cuatro.jpg', { type: 'image/jpeg', lastModified: 5 }));
+  const input = document.querySelectorAll('input[type=file][multiple]')[0];
+  input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+})()`);
+check('Por lotes: vuelve a haber 3 fotos tras añadir otras', await waitFor(`/3 fotos/.test(document.querySelector('.batch .summary')?.textContent ?? '')`, 5000));
+check('Por lotes: ofrece la configuración actual de Proteger y los presets', await ev(`[...document.querySelectorAll('.batch select option')].map((o) => o.textContent.trim()).join('|')`).then((t) => t.startsWith('La configuración actual de Proteger|Preset:')), '');
+await ev(`window.__gblobs = []; const o = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__gblobs.push(b); return o(b); }; true`);
+await ev(`${batchBtn('Procesar 3')}.click()`);
+check('Por lotes: muestra el progreso general mientras procesa o al terminar', await waitFor(`document.querySelector('.batch [role=progressbar]') !== null`, 8000));
+check('Por lotes: las 3 fotos terminan correctamente', await waitFor(`document.querySelectorAll('.batch .status li.done').length === 3`, 60000));
+check('Por lotes: el lote termina y ofrece «Nuevo lote»', await ev(`${batchBtn('Nuevo lote')} !== undefined`));
+check('Por lotes: cada foto tiene su botón Descargar', await ev(`document.querySelectorAll('.batch .status li.done .btn').length >= 3`));
+check('Por lotes: en escritorio no aparece el botón de compartir', await ev(`!${batchBtn('Compartir')} && !${batchBtn('Compartir o guardar')}`));
+await ev(`${batchBtn('Descargar todo')}.click()`);
+check('Por lotes: «Descargar todo (ZIP)» genera un ZIP', await waitFor(`window.__gblobs.some((b) => b.type === 'application/zip')`, 15000));
+const zipNames = await ev(`(async () => {
+  const blob = window.__gblobs.find((b) => b.type === 'application/zip');
+  const bytes = new Uint8Array(await blob.arrayBuffer()); const dv = new DataView(bytes.buffer);
+  let e = bytes.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  const total = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const names = []; const methods = [];
+  for (let i = 0; i < total; i++) { const n = dv.getUint16(p + 28, true), x = dv.getUint16(p + 30, true), c = dv.getUint16(p + 32, true); methods.push(dv.getUint16(p + 10, true)); names.push(new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + n))); p += 46 + n + x + c; }
+  return { names, methods };
+})()`);
+check('Por lotes: el ZIP contiene 3 fotos con nombres únicos pg-AAMMDD-001.jpg… y sin compresión', zipNames.names.length === 3 && zipNames.names.every((n, i) => new RegExp('^pg-\\d{6}-00' + (i + 1) + '\\.jpg$').test(n)) && zipNames.methods.every((m) => m === 0), JSON.stringify(zipNames));
+await ev(`document.querySelector('.batch .status li.done .btn').click()`);
+check('Por lotes: la descarga individual entrega un JPEG', await waitFor(`window.__gblobs.some((b) => b.type === 'image/jpeg')`, 5000));
+await ev(`${batchBtn('Nuevo lote')}.click()`);
+check('Por lotes: «Nuevo lote» vuelve a la selección', await waitFor(`document.querySelector('.batch .drop') !== null && document.querySelector('.batch [role=progressbar]') === null`, 5000));
+await goTo('Proteger');
+check('Por lotes: no abrió ninguna foto en Proteger (el flujo individual queda aparte)', await waitFor(`document.querySelector('.protect .file span')?.textContent.trim() === 'Sin fotografía' && document.querySelector('.protect .file strong') === null`, 5000));
 // ---------- Resumen ----------
 const real = consoleErrors.filter((e) => !/Failed to load resource.*(404|offline)|ERR_INTERNET_DISCONNECTED/i.test(e));
 console.log('\n== Errores de consola ==');

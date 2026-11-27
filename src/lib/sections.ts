@@ -60,14 +60,10 @@ export const TOOLS: readonly SectionDef[] = [
     id: 'batch',
     label: 'Por lotes',
     shortLabel: 'Lotes',
-    ready: false,
+    ready: true,
     icon: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5M3 17l9 5 9-5"/>',
-    summary: 'Aplicar un preset a muchas fotos.',
-    planned: [
-      'Selección múltiple, barra de progreso y cancelación.',
-      'Errores por archivo sin detener el lote.',
-      'Exportación individual o en un ZIP, cuidando la memoria del teléfono.'
-    ]
+    summary: 'Protege hasta 50 fotos de una vez con la configuración actual o un preset.',
+    planned: []
   },
   {
     id: 'verify',
