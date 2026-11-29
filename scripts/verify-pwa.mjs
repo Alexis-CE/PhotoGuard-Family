@@ -35,7 +35,7 @@ const server = spawn(process.execPath, [join(ROOT, 'scripts', 'serve-subpath.mjs
 const profile = mkdtempSync(join(tmpdir(), 'pg-verify-'));
 const browser = spawn(
   browserPath,
-  ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', 'about:blank'],
+  ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--disable-gpu', 'about:blank'],
   { stdio: 'ignore' }
 );
 
@@ -119,9 +119,9 @@ const apple = await ev(`fetch(document.querySelector('link[rel=apple-touch-icon]
 check('apple-touch-icon carga (iOS)', apple === 200, String(apple));
 
 const cards = await ev(`[...document.querySelectorAll('.card')].map(c => c.querySelector('.title').textContent + ' | ' + c.querySelector('.status').textContent.trim())`);
-check('Inicio muestra las 5 herramientas', cards.length === 5, JSON.stringify(cards));
+check('Inicio muestra las 6 herramientas', cards.length === 6, JSON.stringify(cards));
 const ready = cards.filter((c) => c.endsWith('Disponible')).map((c) => c.split(' | ')[0]);
-check('Proteger, Presets y Por lotes figuran «Disponible»', ready.length === 3 && ready.includes('Proteger') && ready.includes('Presets') && ready.includes('Por lotes'), JSON.stringify(ready));
+check('Proteger, Presets, Por lotes y Videos figuran «Disponible»', ready.length === 4 && ['Proteger', 'Presets', 'Por lotes', 'Videos'].every((n) => ready.includes(n)), JSON.stringify(ready));
 check('Sin promoción de instalación en escritorio', (await ev(`document.querySelector('.install')`)) === null);
 
 const precache = await ev(`caches.keys().then(async ks => { const k = ks.find(x => x.includes('precache')); return k ? (await (await caches.open(k)).keys()).map(r => new URL(r.url).pathname) : []; })`);
@@ -133,7 +133,7 @@ check('Tras recargar, la página está controlada por el SW', await waitFor('nav
 await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
 await reload();
 const offlineCards = await ev(`document.querySelectorAll('.card').length`);
-check('OFFLINE: la app carga y muestra Inicio', offlineCards === 5, `${offlineCards} tarjetas`);
+check('OFFLINE: la app carga y muestra Inicio', offlineCards === 6, `${offlineCards} tarjetas`);
 check('OFFLINE: se muestra el aviso «Sin conexión»', await waitFor(`document.querySelector('.chip')?.textContent.includes('Sin conexión')`, 3000));
 const offlineFonts = await ev(`Promise.all(${JSON.stringify(FONT_SPECS)}.map((s) => document.fonts.load(s).then((f) => f.length)))`);
 check('OFFLINE: las 4 familias × 2 pesos se cargan desde la caché', offlineFonts.length === 8 && offlineFonts.every((n) => n > 0), JSON.stringify(offlineFonts));
@@ -552,6 +552,73 @@ await ev(`${batchBtn('Nuevo lote')}.click()`);
 check('Por lotes: «Nuevo lote» vuelve a la selección', await waitFor(`document.querySelector('.batch .drop') !== null && document.querySelector('.batch [role=progressbar]') === null`, 5000));
 await goTo('Proteger');
 check('Por lotes: no abrió ninguna foto en Proteger (el flujo individual queda aparte)', await waitFor(`document.querySelector('.protect .file span')?.textContent.trim() === 'Sin fotografía' && document.querySelector('.protect .file strong') === null`, 5000));
+// ---------- Fase H: videos ----------
+console.log('\n== H. Videos ==');
+await goTo('Videos');
+check('Videos: la pantalla está accesible desde la navegación', await waitFor(`document.querySelector('.videos h2')?.textContent.trim() === 'Videos'`, 5000));
+const vAccept = await ev(`document.querySelector('input[type=file]').accept`);
+check('Videos: el selector admite MP4, MOV, M4V y WEBM', ['.mp4', '.mov', '.m4v', '.webm'].every((e) => vAccept.includes(e)), vAccept);
+const vBtn = (label) => `[...document.querySelectorAll('.videos button')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))`;
+const setVideoFile = (expr) => ev(`(async () => { const file = ${expr}; const dt = new DataTransfer(); dt.items.add(file); const input = document.querySelector('input[type=file]'); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+
+await setVideoFile(`new File([new Uint8Array(20)], 'foto.jpg', { type: 'image/jpeg' })`);
+check('Videos: rechaza un formato no compatible con un mensaje claro', await waitFor(`document.querySelector('.videos .banner.error')?.textContent.includes('Formato no compatible')`, 5000));
+
+// Un video REAL grabado con MediaRecorder en el propio navegador (WebM sin índice de duración).
+await ev(`window.__makeVideo = async () => {
+  const c = document.createElement('canvas'); c.width = 320; c.height = 240; const g = c.getContext('2d');
+  const stream = c.captureStream(15);
+  const mime = ['video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+  const rec = new MediaRecorder(stream, { mimeType: mime });
+  const chunks = []; rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  const done = new Promise((r) => (rec.onstop = r));
+  rec.start(100);
+  let n = 0; const t = setInterval(() => { g.fillStyle = 'hsl(' + (220 + (n++ % 10)) + ',70%,35%)'; g.fillRect(0, 0, 320, 240); }, 50);
+  await new Promise((r) => setTimeout(r, 1600)); clearInterval(t); rec.stop(); await done;
+  stream.getTracks().forEach((x) => x.stop());
+  return new File([new Blob(chunks, { type: 'video/webm' })], 'prueba.webm', { type: 'video/webm', lastModified: 7 });
+}; true`);
+await setVideoFile(`await window.__makeVideo()`);
+check('Videos: acepta un video real, lee su tamaño y duración', await waitFor(`/320×240/.test(document.querySelector('.videos .fileinfo')?.textContent ?? '')`, 20000), await ev(`document.querySelector('.videos .fileinfo')?.textContent ?? document.querySelector('.videos .banner')?.textContent ?? ''`));
+check('Videos: muestra la vista previa con la marca de agua superpuesta', await waitFor(`document.querySelector('.videos .stage video') !== null && document.querySelector('.videos .stage canvas.overlay') !== null`, 5000));
+const expectedContainer = await ev(`['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4'].some((m) => MediaRecorder.isTypeSupported(m)) ? 'MP4' : 'WebM'`);
+check(`Videos: anuncia el formato REAL que este navegador puede crear (${expectedContainer})`, await ev(`document.querySelector('.videos')?.textContent.includes('Se guardará como ${expectedContainer}')`));
+check('Videos: avisa del audio antes de procesar', await ev(`/audio/i.test([...document.querySelectorAll('.videos .note')].map((n) => n.textContent).join(' '))`));
+check('Videos: la configuración de video es propia (hay controles de Patrón y Emblema)', await ev(`document.querySelectorAll('.videos .modes input').length === 2 && document.querySelector('.videos .panel') !== null`));
+
+await ev(`window.__vblobs = []; const orig = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__vblobs.push(b); return orig(b); }; true`);
+await ev(`${vBtn('Procesar video')}.click()`);
+check('Videos: muestra el progreso mientras procesa', await waitFor(`document.querySelector('.videos [role=progressbar]') !== null`, 8000));
+check('Videos: termina y muestra el video resultante', await waitFor(`document.querySelector('.videos video.result') !== null`, 90000), await ev(`document.querySelector('.videos .banner')?.textContent ?? ''`));
+const dlLabel = await ev(`[...document.querySelectorAll('.videos button')].map((b) => b.textContent.trim()).find((t) => t.startsWith('Descargar')) ?? ''`);
+check(`Videos: el nombre del archivo identifica el resultado y su formato real (.${expectedContainer.toLowerCase()})`, new RegExp('^Descargar pg-video-\\d{6}-\\d{6}\\.' + expectedContainer.toLowerCase() + '$').test(dlLabel), dlLabel);
+const vOut = await ev(`(async () => {
+  // El último blob de video es el RESULTADO (antes se registró la URL del original durante el proceso).
+  const blob = window.__vblobs.filter((b) => b.type.startsWith('video/')).at(-1);
+  if (!blob) return { error: 'sin blob de video' };
+  const url = URL.createObjectURL(blob);
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.src = url;
+  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('el resultado no se puede reproducir')); });
+  await v.play();
+  await new Promise((r) => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(() => r()) : setTimeout(r, 400)));
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  const g = c.getContext('2d'); g.drawImage(v, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data; let light = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] > 60) light++;
+  const out = { type: blob.type, size: blob.size, w: v.videoWidth, h: v.videoHeight, lightFraction: light / (d.length / 4) };
+  v.pause(); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url);
+  return out;
+})()`);
+check('Videos: el archivo resultante es un video reproducible del mismo tamaño', !vOut.error && vOut.w === 320 && vOut.h === 240 && vOut.size > 2000 && vOut.type.startsWith('video/' + expectedContainer.toLowerCase()), JSON.stringify(vOut));
+check('Videos: la marca de agua está GRABADA en el archivo exportado (no solo en la vista previa)', vOut.lightFraction > 0.01, `píxeles con marca: ${(vOut.lightFraction * 100).toFixed(1)} %`);
+
+await ev(`${vBtn('Procesar de nuevo')}.click()`);
+await waitFor(`document.querySelector('.videos [role=progressbar]') !== null`, 8000);
+await ev(`${vBtn('Cancelar')}.click()`);
+check('Videos: se puede cancelar y no queda resultado', await waitFor(`document.querySelector('.videos .banner')?.textContent.includes('Se canceló') && document.querySelector('.videos video.result') === null`, 10000));
+check('Videos: tras cancelar se puede procesar otra vez', await waitFor(`${vBtn('Procesar video')} !== undefined && !${vBtn('Procesar video')}.disabled`, 5000));
+await ev(`${vBtn('Quitar')}.click()`);
+check('Videos: «Quitar» vuelve a la selección', await waitFor(`document.querySelector('.videos .fileinfo') === null`, 3000));
 // ---------- Resumen ----------
 const real = consoleErrors.filter((e) => !/Failed to load resource.*(404|offline)|ERR_INTERNET_DISCONNECTED/i.test(e));
 console.log('\n== Errores de consola ==');

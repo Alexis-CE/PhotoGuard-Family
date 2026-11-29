@@ -1,4 +1,4 @@
-export type SectionId = 'home' | 'protect' | 'emblem' | 'presets' | 'batch' | 'verify';
+export type SectionId = 'home' | 'protect' | 'emblem' | 'presets' | 'batch' | 'video' | 'verify';
 export type ToolId = Exclude<SectionId, 'home'>;
 
 export interface SectionDef {
@@ -63,6 +63,15 @@ export const TOOLS: readonly SectionDef[] = [
     ready: true,
     icon: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5M3 17l9 5 9-5"/>',
     summary: 'Protege hasta 50 fotos de una vez con la configuración actual o un preset.',
+    planned: []
+  },
+  {
+    id: 'video',
+    label: 'Videos',
+    shortLabel: 'Videos',
+    ready: true,
+    icon: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3"/>',
+    summary: 'Graba la marca de agua dentro de un video, sin subirlo a ningún sitio.',
     planned: []
   },
   {

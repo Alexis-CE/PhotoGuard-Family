@@ -1,19 +1,23 @@
 <script lang="ts">
   import { workspace as ws } from '$lib/state/workspace.svelte';
+  import type { CompositionMode } from '$lib/types/watermark';
   import { LAYERS_OFF_MESSAGE, layerState, toggleLayer, type LayerTarget } from '$lib/utils/modes';
+
+  /** Configuración que gobiernan los checkboxes: la de Proteger por defecto, o la de otra pantalla (videos). */
+  let { model = ws }: { model?: { config: { mode: CompositionMode }; layersOff: boolean } } = $props();
 
   const items: { target: LayerTarget; label: string }[] = [
     { target: 'pattern', label: 'Patrón' },
     { target: 'emblem', label: 'Emblema' }
   ];
 
-  const state = $derived(layerState(ws.config.mode, ws.layersOff));
+  const state = $derived(layerState(model.config.mode, model.layersOff));
 
   function toggle(event: Event, target: LayerTarget): void {
     const input = event.currentTarget as HTMLInputElement;
-    const next = toggleLayer(ws.config.mode, ws.layersOff, target, input.checked);
-    ws.config.mode = next.mode;
-    ws.layersOff = next.layersOff;
+    const next = toggleLayer(model.config.mode, model.layersOff, target, input.checked);
+    model.config.mode = next.mode;
+    model.layersOff = next.layersOff;
   }
 </script>
 
@@ -28,7 +32,7 @@
     </label>
   {/each}
 </div>
-{#if ws.layersOff}
+{#if model.layersOff}
   <p class="hint" role="alert">{LAYERS_OFF_MESSAGE}</p>
 {/if}
 

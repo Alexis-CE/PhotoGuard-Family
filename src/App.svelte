@@ -5,6 +5,7 @@
   import Protect from './routes/Protect.svelte';
   import Presets from './routes/Presets.svelte';
   import Batch from './routes/Batch.svelte';
+  import Video from './routes/Video.svelte';
   import ComingSoon from './routes/ComingSoon.svelte';
   import { workspace } from '$lib/state/workspace.svelte';
   import { pwa } from '$lib/services/pwa.svelte';
@@ -48,6 +49,8 @@
       <Presets />
     {:else if current.id === 'batch'}
       <Batch />
+    {:else if current.id === 'video'}
+      <Video />
     {:else}
       <ComingSoon section={current} />
     {/if}
